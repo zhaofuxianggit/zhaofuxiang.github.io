@@ -1,0 +1,747 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据应用开发平台 - 数据模块</title>
+    <script src="https://unpkg.com/vue@3.4.38/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { brand: { DEFAULT: '#3b82f6', hover: '#2563eb', light: '#eff6ff' } } } } };
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 3px; }
+        .nav-icon-item { transition: all 0.15s; }
+        .nav-icon-item:hover { background: #f0f4ff; }
+        .nav-icon-item.active { background: #e8f0fe; color: #3b82f6; }
+        input[type="checkbox"] { accent-color: #3b82f6; }
+        .dim-badge { background: #dbeafe; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 0 6px; font-size: 11px; border-radius: 3px; }
+        .metric-badge { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; padding: 0 6px; font-size: 11px; border-radius: 3px; }
+        .yes-tag { color: #22c55e; font-weight: 500; }
+        .no-tag { color: #9ca3af; }
+        .disabled-row { background: #fafafa; }
+        /* 图二风格开关：绿色选中、灰色禁用 */
+        .ep-switch {
+            position: relative;
+            display: inline-block;
+            width: 36px;
+            height: 18px;
+            cursor: pointer;
+            border-radius: 9px;
+            background-color: #dcdfe6;
+            transition: background-color .2s;
+        }
+        .ep-switch.is-on { background-color: #22c55e; }
+        .ep-switch.is-off { background-color: #dcdfe6; }
+        .ep-switch .ep-dot {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background-color: #fff;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+            transition: transform .2s;
+        }
+        .ep-switch.is-on .ep-dot { transform: translateX(18px); }
+        .ep-switch.is-off .ep-dot { transform: translateX(0); }
+        .ep-switch input { position: absolute; width: 0; height: 0; opacity: 0; }
+        .modal-enter-active, .modal-leave-active { transition: opacity 0.2s; }
+        .modal-enter-from, .modal-leave-to { opacity: 0; }
+        .modal-content-enter-active { transition: transform 0.2s, opacity 0.2s; }
+        .modal-content-enter-from { transform: scale(0.96) translateY(-8px); opacity: 0; }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen overflow-hidden text-gray-800">
+<div id="app" class="flex flex-col h-full">
+    <!-- ========== 顶部导航 ========== -->
+    <header class="h-12 bg-white border-b border-gray-200 flex items-center px-4 flex-shrink-0">
+        <div class="flex items-center gap-2 mr-6 flex-shrink-0">
+            <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <span class="text-base font-semibold text-gray-900 whitespace-nowrap">数据应用开发平台</span>
+        </div>
+        <nav class="flex items-center gap-1 flex-1 overflow-x-auto">
+            <button v-for="item in topMenu" :key="item.id"
+                :class="['px-3 py-1.5 rounded-md text-sm flex items-center gap-1.5 whitespace-nowrap transition-colors', item.id === 'implement' ? 'bg-slate-500 text-white' : 'text-gray-700 hover:bg-gray-100']">
+                <span class="w-4 h-4 flex-shrink-0" v-html="item.icon"></span>{{ item.label }}
+            </button>
+        </nav>
+        <div class="flex items-center gap-4 flex-shrink-0 ml-4">
+            <span class="text-sm text-gray-600">云景平台</span>
+        </div>
+    </header>
+
+    <!-- ========== 场景栏 ========== -->
+    <div class="h-11 bg-white border-b border-gray-200 flex items-center justify-between px-4 flex-shrink-0">
+        <div class="flex items-center gap-2 text-sm">
+            <span class="text-gray-500">场景列表</span>
+            <span class="text-gray-400">›</span>
+            <span class="text-gray-800">问题处理复现</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button class="px-3 py-1.5 text-sm border border-gray-200 rounded bg-white text-gray-600 hover:bg-gray-50">移动画面</button>
+            <button class="px-3 py-1.5 text-sm text-gray-500 hover:text-red-500">删除</button>
+            <button class="px-4 py-1.5 text-sm bg-blue-500 text-white rounded hover:bg-blue-600 font-medium">新建数据集</button>
+        </div>
+    </div>
+
+    <!-- ========== 主体 ========== -->
+    <div class="flex flex-1 overflow-hidden">
+        <!-- 左侧图标 -->
+        <aside class="w-16 bg-white border-r border-gray-200 flex flex-col items-center py-2 flex-shrink-0 overflow-y-auto">
+            <div v-for="nav in iconNav" :key="nav.id"
+                :class="['nav-icon-item w-14 h-11 flex-shrink-0 rounded-lg flex flex-col items-center justify-center cursor-pointer mb-0.5', activeNav === nav.id ? 'active' : 'text-gray-500']"
+                @click="handleNavClick(nav)" :title="nav.label">
+                <div class="w-5 h-5 flex items-center justify-center" v-html="nav.icon"></div>
+                <span class="text-[10px] mt-0.5 leading-none">{{ nav.label }}</span>
+            </div>
+        </aside>
+
+        <!-- 数据集目录 -->
+        <section class="w-64 bg-white border-r border-gray-200 flex flex-col flex-shrink-0">
+            <div class="px-3 py-2.5 border-b border-gray-100 text-sm">
+                <span class="inline-block bg-blue-50 border border-blue-200 rounded px-3 py-1.5 text-blue-500 font-medium">数据集 ▾</span>
+            </div>
+            <!-- 数据集列表 -->
+            <div class="flex-1 overflow-y-auto py-2 text-sm">
+                <div v-for="group in datasetGroups" :key="group.name" class="mb-1">
+                    <div class="flex items-center justify-between px-3 py-1 cursor-pointer text-gray-700 font-medium">
+                        <div class="flex items-center gap-1.5">
+                            <svg class="w-3 h-3 text-gray-400" fill="currentColor" viewBox="0 0 20 20"><path d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"/></svg>
+                            {{ group.name }}
+                        </div>
+                        <span class="bg-blue-100 text-blue-600 text-[10px] px-1.5 rounded">{{ group.count }}</span>
+                    </div>
+                    <div class="ml-5">
+                        <div v-for="ds in group.items" :key="ds.id" @click="activeDatasetId = ds.id"
+                            :class="['flex items-center justify-between px-3 py-1 cursor-pointer', activeDatasetId === ds.id ? 'bg-blue-50 text-blue-600 border border-blue-200 rounded mx-1' : 'text-gray-500 hover:bg-gray-50']">
+                            <div class="flex items-center gap-1.5 truncate">
+                                <span class="text-gray-400">📦</span>
+                                <span class="truncate">{{ ds.name }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 主区 -->
+        <main class="flex-1 overflow-y-auto p-4">
+            <!-- Tabs -->
+            <div class="bg-white border border-gray-200 rounded mb-3">
+                <div class="flex border-b border-gray-200 px-4 items-center">
+                    <div class="flex border-b-2">
+                        <button v-for="tab in ['基本信息', '字段信息', '计算字段', '数据同步']" :key="tab"
+                            :class="['px-4 py-3 text-sm border-b-2 -mb-px transition-colors', activeTab === tab ? 'border-blue-500 text-blue-500 font-medium' : 'border-transparent text-gray-500 hover:text-gray-700']"
+                            @click="activeTab = tab">{{ tab }}</button>
+                    </div>
+                    <div v-if="activeTab !== '基本信息'" class="ml-auto flex items-center gap-2">
+                        <button @click="refreshFields"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm border border-blue-200 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 transition-colors">
+                            <svg :class="['w-3.5 h-3.5', refreshing ? 'animate-spin' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                            </svg>
+                            更新
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 基本信息 -->
+            <div v-if="activeTab === '基本信息'" class="flex gap-3 items-start">
+                <!-- 左：数据源配置 -->
+                <div class="flex-1 min-w-0 bg-white border border-gray-200 rounded p-4">
+                    <div class="grid grid-cols-[80px_1fr_100px_1fr] gap-x-4 gap-y-3 items-center text-sm">
+                        <label class="text-gray-600">数据源</label>
+                        <select class="h-8 px-2 border border-gray-200 rounded text-sm text-gray-700 bg-white focus:outline-none focus:border-blue-400">
+                            <option>hbase_zhu2</option>
+                            <option>hive_dw</option>
+                        </select>
+                        <label class="text-gray-600 text-right pr-2"><span class="text-red-500">*</span> 显示名称</label>
+                        <div class="flex gap-2">
+                            <input value="22" class="h-8 flex-1 min-w-0 px-2 border border-gray-200 rounded text-sm focus:outline-none focus:border-blue-400" />
+                            <select class="h-8 w-28 px-2 border border-gray-200 rounded text-sm text-gray-400 bg-gray-50">
+                                <option>请选择</option>
+                            </select>
+                        </div>
+
+                        <label class="text-gray-600">标签</label>
+                        <select class="h-8 px-2 border border-gray-200 rounded text-sm text-gray-400 bg-gray-50">
+                            <option>标签</option>
+                        </select>
+                        <label class="text-gray-600 text-right pr-2">说明</label>
+                        <input class="h-8 px-2 border border-gray-200 rounded text-sm focus:outline-none focus:border-blue-400" />
+                    </div>
+
+                    <div class="flex items-center justify-between mt-4 mb-1.5">
+                        <div class="text-sm text-gray-700"><span class="text-red-500">*</span>SQL语句</div>
+                        <div class="flex items-center gap-3 text-xs text-blue-500">
+                            <span class="cursor-pointer hover:underline">定义条件变量</span>
+                            <span class="cursor-pointer hover:underline">系统变量</span>
+                            <span class="cursor-pointer hover:underline">最大化</span>
+                            <span class="cursor-pointer hover:underline">性能测试</span>
+                        </div>
+                    </div>
+                    <div class="bg-[#1e1e1e] rounded h-[150px] overflow-auto px-3 py-2 font-mono text-[12px] leading-5">
+                        <div class="flex gap-3">
+                            <span class="text-gray-500 select-none w-4 text-right">1</span>
+                            <span class="text-gray-100"><span class="text-[#569cd6]">select</span> <span class="text-[#d4d4d4]">*</span> <span class="text-[#569cd6]">from</span> <span class="text-[#4ec9b0]">base_yj_bak_base_attachment_scene_20230921</span></span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between mt-4 mb-1.5">
+                        <div class="text-sm text-gray-700 flex items-center gap-1">
+                            查询变量
+                            <span class="w-3.5 h-3.5 rounded-full bg-gray-300 text-white text-[9px] flex items-center justify-center">?</span>
+                        </div>
+                        <span class="text-xs text-blue-500 cursor-pointer hover:underline">获取查询变量</span>
+                    </div>
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="bg-blue-100 text-gray-700">
+                                <th class="text-left py-2 px-3 font-medium">变量名</th>
+                                <th class="text-left py-2 px-3 font-medium">默认值</th>
+                                <th class="text-left py-2 px-3 font-medium">说明</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td colspan="3" class="py-10 text-center text-gray-400">暂无数据</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- 右：数据预览 -->
+                <div class="w-[46%] flex-shrink-0 bg-white border border-gray-200 rounded p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="text-sm font-medium text-gray-700">数据预览</div>
+                        <span class="text-xs text-blue-500 cursor-pointer hover:underline">预览数据</span>
+                    </div>
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="bg-blue-100 text-gray-700">
+                                <th class="text-left py-2 px-3 font-medium whitespace-nowrap">update_time_</th>
+                                <th class="text-left py-2 px-3 font-medium whitespace-nowrap">updator_name_</th>
+                                <th class="text-left py-2 px-3 font-medium whitespace-nowrap">updator_</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td colspan="3" class="h-[240px]"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div class="flex items-center justify-end gap-3 mt-2 text-xs text-gray-500">
+                        <span class="cursor-pointer">‹</span>
+                        <span class="w-5 h-5 bg-blue-500 text-white rounded flex items-center justify-center">1</span>
+                        <span class="cursor-pointer">›</span>
+                        <span>共 0 条</span>
+                        <select class="h-6 px-1 text-xs border border-gray-200 rounded bg-white"><option>10条/页</option></select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 计算字段 -->
+            <div v-else-if="activeTab === '计算字段'" class="flex gap-3 items-start">
+                <!-- 左：计算字段列表 -->
+                <div class="w-[220px] flex-shrink-0 bg-white border border-gray-200 rounded flex flex-col h-[480px]">
+                    <div class="flex items-center justify-between px-4 py-2.5 border-b border-gray-100">
+                        <span class="text-sm font-medium text-gray-800">计算字段</span>
+                        <span class="w-5 h-5 flex items-center justify-center text-gray-500 cursor-pointer hover:text-blue-500">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        </span>
+                    </div>
+                    <div class="flex-1"></div>
+                    <div class="px-4 py-2 border-t border-b border-gray-100 flex items-center gap-1">
+                        <span class="text-sm font-medium text-gray-800">普通字段</span>
+                        <span class="w-3.5 h-3.5 rounded-full bg-blue-500 text-white text-[9px] flex items-center justify-center">!</span>
+                    </div>
+                    <div class="px-4 py-2 flex items-center justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 rounded mx-1 mb-1">
+                        <span class="inline-flex items-center gap-1.5">
+                            <svg class="w-3 h-3 text-gray-400" fill="currentColor" viewBox="0 0 20 20"><path d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"/></svg>
+                            22
+                        </span>
+                        <span class="w-5 h-5 rounded-full bg-blue-500 text-white text-[11px] flex items-center justify-center">23</span>
+                    </div>
+                </div>
+
+                <!-- 中：提示 -->
+                <div class="flex-1 min-w-0 bg-white border border-gray-200 rounded h-[480px] flex items-center justify-center">
+                    <span class="text-sm font-semibold text-orange-500">请选择左侧的计算字段进行新建、查看、编辑和删除操作！</span>
+                </div>
+
+                <!-- 右：可用函数 -->
+                <div class="w-[260px] flex-shrink-0 bg-white border border-gray-200 rounded h-[480px] flex flex-col">
+                    <div class="px-4 py-3 border-b border-gray-100">
+                        <div class="text-sm font-medium text-gray-800">可用的函数</div>
+                    </div>
+                    <div class="px-4 py-2">
+                        <div class="relative">
+                            <svg class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                            <input type="text" placeholder="搜索" class="w-full pl-8 pr-3 py-1.5 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400" />
+                        </div>
+                    </div>
+                    <div class="flex-1 overflow-y-auto px-2 pb-2">
+                        <div v-for="fn in FUNCTION_GROUPS" :key="fn.name" class="flex items-center justify-between px-2 py-2 text-sm text-gray-600 rounded hover:bg-gray-50 cursor-pointer">
+                            <span class="inline-flex items-center gap-1.5">
+                                <svg class="w-3 h-3 text-gray-400" fill="currentColor" viewBox="0 0 20 20"><path d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"/></svg>
+                                {{ fn.name }}
+                            </span>
+                            <span class="min-w-[22px] h-[18px] px-1 rounded-full bg-blue-500 text-white text-[11px] flex items-center justify-center">{{ fn.count }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 字段表格 -->
+            <div v-else class="bg-white border border-gray-200 rounded overflow-hidden">
+                <div class="text-right px-4 py-2 text-xs text-blue-500 hover:underline cursor-pointer border-b border-gray-100">显示数据表</div>
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="bg-gray-50 text-gray-600">
+                            <th class="text-left py-2.5 px-4 font-medium w-12">序号</th>
+                            <th class="text-left py-2.5 px-4 font-medium">显示名称</th>
+                            <th class="text-left py-2.5 px-4 font-medium">物理字段名</th>
+                            <th class="text-left py-2.5 px-4 font-medium w-28">数据类型</th>
+                            <th class="text-left py-2.5 px-4 font-medium w-20">维度/度量</th>
+                            <th class="text-left py-2.5 px-4 font-medium whitespace-nowrap">指标编码</th>
+                            <th class="text-left py-2.5 px-4 font-medium whitespace-nowrap">指标名称</th>
+                            <th class="text-left py-2.5 px-4 font-medium whitespace-nowrap">指标数据</th>
+                            <th class="text-center py-2.5 px-4 font-medium w-20">禁用</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="(f, i) in fields" :key="f.id"
+                            :class="['border-t border-gray-100', f.disabled ? 'bg-gray-50' : '']">
+                            <td class="py-2.5 px-4 text-gray-400">{{ i + 1 }}</td>
+                            <td class="py-2.5 px-4 font-medium" :class="f.disabled ? 'text-gray-400 line-through' : 'text-gray-700'">{{ f.label }}</td>
+                            <td class="py-2.5 px-4 font-mono text-[12px]" :class="f.disabled ? 'text-gray-400' : 'text-blue-600'">{{ f.name }}</td>
+                            <td class="py-2.5 px-4">
+                                <span class="px-2 py-0.5 rounded text-xs" :class="typeClass(f.type)">{{ f.type }}</span>
+                            </td>
+                            <td class="py-2.5 px-4">
+                                <span :class="f.role === '度量' ? 'metric-badge' : 'dim-badge'">{{ f.role }}</span>
+                            </td>
+                            <td class="py-2.5 px-4 font-mono text-[12px] whitespace-nowrap" :class="f.indicatorCode ? 'text-blue-600' : 'text-gray-400'">{{ f.indicatorCode || '-' }}</td>
+                            <td class="py-2.5 px-4 whitespace-nowrap" :class="f.indicatorName ? 'text-gray-700' : 'text-gray-400'">{{ f.indicatorName || '-' }}</td>
+                            <td class="py-2.5 px-4">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <template v-if="activeDatasetId === 'd2'">
+                                        <span v-for="k in (f.faultColumns || [])" :key="k"
+                                              class="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-600 text-xs rounded border border-blue-200 whitespace-nowrap">
+                                            {{ faultColLabel(k) }}
+                                            <span class="text-blue-400 cursor-pointer hover:text-red-500" @click="removeFieldFaultCol(f, k)">×</span>
+                                        </span>
+                                    </template>
+                                    <template v-else-if="f.metrics && f.metrics.length > 0">
+                                        <span v-for="k in f.metrics" :key="k"
+                                              class="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-600 text-xs rounded border border-blue-200 whitespace-nowrap">
+                                            {{ metricLabel(k) }}
+                                            <span class="text-blue-400 cursor-pointer hover:text-red-500" @click="removeFieldMetric(f, k)">×</span>
+                                        </span>
+                                    </template>
+                                    <button @click="openIndicatorDialog(f)"
+                                        :class="['inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border flex-shrink-0',
+                                                 (activeDatasetId === 'd2' ? (f.faultColumns && f.faultColumns.length > 0) : (f.metrics && f.metrics.length > 0)) ? 'border-blue-200 bg-blue-50 text-blue-600' : 'border-amber-300 bg-amber-50 text-amber-600']">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                                        关联指标
+                                    </button>
+                                </div>
+                            </td>
+                            <td class="py-2.5 px-4 text-center">
+                                <label class="ep-switch" :class="f.disabled ? 'is-off' : 'is-on'">
+                                    <input type="checkbox" v-model="f.disabled" />
+                                    <span class="ep-dot"></span>
+                                </label>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 统一操作栏：所有标签页共用 -->
+            <div class="sticky bottom-0 z-10 -mx-4 -mb-4 mt-3 px-4 py-3 bg-white border-t border-gray-200 flex items-center justify-end gap-2">
+                <button @click="saveFields" class="px-5 py-1.5 text-sm bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors">保存</button>
+                <button @click="cancelEdit" class="px-5 py-1.5 text-sm border border-gray-200 rounded text-gray-600 hover:bg-gray-50 transition-colors">取消</button>
+            </div>
+        </main>
+    </div>
+
+
+    <!-- ========== 关联指标弹窗 ========== -->
+    <transition name="modal">
+        <div v-if="showIndicatorDialog" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40" @click.self="closeIndicatorDialog">
+            <transition name="modal-content" appear>
+                <div v-if="showIndicatorDialog" class="bg-white rounded-xl shadow-2xl w-[600px] max-w-[94vw] max-h-[88vh] flex flex-col">
+                    <!-- 头部 -->
+                    <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
+                        <div>
+                            <h3 class="text-base font-semibold text-gray-900">关联指标配置 — {{ currentField?.label }}（{{ currentField?.name }}）</h3>
+                        </div>
+                        <button @click="closeIndicatorDialog" class="text-gray-400 hover:text-gray-600 p-1">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+
+                    <!-- 指标数据项多选（指标统计数据） -->
+                    <div v-if="activeDatasetId !== 'd2'" class="px-6 py-5 flex-1 overflow-auto">
+                        <div class="text-sm text-gray-600 mb-3">选择需要关联的指标数据项（可多选）</div>
+                        <div class="flex flex-wrap gap-3">
+                            <label v-for="col in METRIC_COLS" :key="col.key"
+                                :class="['inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm cursor-pointer transition-colors',
+                                         selectedMetricKeys.includes(col.key) ? 'border-blue-400 bg-blue-50 text-blue-600 font-medium' : 'border-gray-200 text-gray-600 hover:bg-gray-50']">
+                                <input type="checkbox" :checked="selectedMetricKeys.includes(col.key)" @change="toggleMetricKey(col.key)" class="cursor-pointer" />
+                                {{ col.label }}
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 指标明细数据（与统计数据一致的选项样式，支持多选） -->
+                    <div v-else class="px-6 py-5 flex-1 overflow-auto">
+                        <div class="text-sm text-gray-600 mb-3">选择需要关联的指标明细字段（可多选）</div>
+                        <div class="flex flex-wrap gap-3">
+                            <label v-for="c in FAULT_COLS" :key="c.key"
+                                :class="['inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm cursor-pointer transition-colors',
+                                         selectedFaultCols.includes(c.key) ? 'border-blue-400 bg-blue-50 text-blue-600 font-medium' : 'border-gray-200 text-gray-600 hover:bg-gray-50']">
+                                <input type="checkbox" :checked="selectedFaultCols.includes(c.key)" @change="toggleFaultCol(c.key)" class="cursor-pointer" />
+                                {{ c.label }}
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 底部 -->
+                    <div class="px-6 py-3 border-t border-gray-100 flex items-center justify-between flex-shrink-0">
+                        <span v-if="activeDatasetId === 'd2'" class="text-xs text-gray-500">共 {{ FAULT_COLS.length }} 个字段 · 已选 <span class="font-semibold text-blue-600">{{ selectedFaultCols.length }}</span> 个</span>
+                        <span v-else class="text-xs text-gray-500">已选 <span class="font-semibold text-blue-600">{{ selectedMetricKeys.length }}</span> 个指标数据项</span>
+                        <div class="flex items-center gap-2">
+                            <button @click="closeIndicatorDialog" class="px-4 py-1.5 text-sm border border-gray-200 rounded hover:bg-gray-50 text-gray-700">取消</button>
+                            <button @click="confirmLedgerSelection"
+                                :disabled="activeDatasetId === 'd2' ? selectedFaultCols.length === 0 : selectedMetricKeys.length === 0"
+                                :class="['px-4 py-1.5 text-sm rounded transition-colors', (activeDatasetId === 'd2' ? selectedFaultCols.length > 0 : selectedMetricKeys.length > 0) ? 'bg-blue-500 text-white hover:bg-blue-600' : 'bg-gray-200 text-gray-400 cursor-not-allowed']">
+                                确定关联<template v-if="activeDatasetId === 'd2' && selectedFaultCols.length > 0">（{{ selectedFaultCols.length }}）</template><template v-if="activeDatasetId !== 'd2' && selectedMetricKeys.length > 0">（{{ selectedMetricKeys.length }}）</template>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+        </div>
+    </transition>
+
+    <!-- 保存校验弹窗 -->
+    <transition name="modal">
+        <div v-if="showValidateDialog" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40" @click.self="closeValidateDialog">
+            <transition name="modal-content" appear>
+                <div class="bg-white rounded-xl shadow-2xl w-[420px] max-w-[92vw] flex flex-col">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center flex-shrink-0">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                        </span>
+                        <span class="text-base font-semibold text-gray-900">保存校验</span>
+                        <button @click="closeValidateDialog" class="ml-auto text-gray-400 hover:text-gray-600 p-1">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                    <div class="px-5 py-4 space-y-3">
+                        <div v-if="unassociatedFields.length > 0">
+                            <div class="text-sm text-gray-700">存在 <span class="font-semibold text-amber-600">{{ unassociatedFields.length }}</span> 个字段未关联指标，请完成关联后再保存：</div>
+                            <div class="mt-2 max-h-32 overflow-y-auto bg-amber-50 border border-amber-100 rounded p-2 space-y-1">
+                                <div v-for="name in unassociatedFields" :key="name" class="text-xs text-gray-700">{{ name }}</div>
+                            </div>
+                        </div>
+                        <div v-if="physicalIssues.length > 0">
+                            <div class="text-sm text-gray-700">有 <span class="font-semibold text-red-500">{{ physicalIssues.length }}</span> 项指标数据未查到对应的物理字段的数据：</div>
+                            <div class="mt-2 max-h-32 overflow-y-auto bg-red-50 border border-red-100 rounded p-2 space-y-1">
+                                <div v-for="item in physicalIssues" :key="item" class="text-xs text-gray-700">{{ item }}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2">
+                        <button @click="closeValidateDialog" class="px-4 py-1.5 text-sm bg-blue-500 text-white rounded hover:bg-blue-600">知道了</button>
+                    </div>
+                </div>
+            </transition>
+        </div>
+    </transition>
+
+    <!-- Toast -->
+    <transition name="modal">
+        <div v-if="showToast" class="fixed top-16 right-6 z-50">
+            <div class="bg-white border border-green-200 rounded-lg shadow-lg px-4 py-3 flex items-center gap-2">
+                <svg class="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span class="text-sm text-gray-700">{{ toastMessage }}</span>
+            </div>
+        </div>
+    </transition>
+</div>
+
+<script>
+const { createApp, ref, reactive, computed } = Vue;
+
+const TOP_MENU = [
+    { id: 'user', label: '用户管理', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-full h-full"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>' },
+    { id: 'system', label: '系统管理', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-full h-full"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 16v-2m6-6h2M4 12h2m10.243-4.243l1.414-1.414M6.343 17.657l1.414-1.414m0-8.486L6.343 6.343m11.314 11.314l-1.414-1.414"/><circle cx="12" cy="12" r="3"/></svg>' },
+    { id: 'data', label: '数据处理', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-full h-full"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>' },
+    { id: 'implement', label: '实施中心', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-full h-full"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>' },
+    { id: 'resource', label: '公共资源管理', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-full h-full"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 010 18M12 3a15 15 0 000 18"/></svg>' }
+];
+
+const ICON_NAV = [
+    { id: 'overview', label: '概览', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>' },
+    { id: 'component', label: '组件', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/></svg>' },
+    { id: 'unit', label: '单元', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>' },
+    { id: 'model', label: '模型', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>' },
+    { id: 'data', label: '数据', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>' },
+    { id: 'attach', label: '附件', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>' },
+    { id: 'template', label: '模板', icon: '<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M3 4a1 1 0 011-1h12a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 10a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6zM14 9a1 1 0 00-1 1v6a1 1 0 001 1h2a1 1 0 001-1v-6a1 1 0 00-1-1h-2z"/></svg>' },
+    { id: 'recycle', label: '回收站', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>' },
+    { id: 'assistant', label: '小助手', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>' },
+    { id: 'dynamic', label: '动态', icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' }
+];
+
+// 数据集分组
+const DATASET_GROUPS = [
+    { name: '数据集分类', count: 2, items: [{ id: 'd1', name: '指标统计数据' }, { id: 'd2', name: '指标明细数据' }] }
+];
+
+// 计算字段可用函数
+const FUNCTION_GROUPS = [
+    { name: '文字处理', count: 77 },
+    { name: '逻辑控制', count: 11 },
+    { name: '数学计算', count: 29 },
+    { name: '日期函数', count: 21 },
+    { name: '统计函数', count: 63 },
+    { name: '金融财务', count: 22 },
+    { name: '工程计算', count: 46 },
+    { name: '科学计算', count: 25 },
+    { name: '常用函数', count: 27 }
+];
+
+// 字段数据
+const FIELDS = [
+    { id: 1, label: 'update_time', name: 'update_time', type: '时间戳', role: '维度', disabled: false, indicators: [], indicatorCode: 'CSG-SP-2024-AAA31', indicatorName: 'XXXX设备隐患处理完成率' },
+    { id: 2, label: 'updator_name', name: 'updator_name', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 3, label: 'updator_', name: 'updator_', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 4, label: 'tenant_id', name: 'tenant_id', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 5, label: 'is_fail_', name: 'is_fail_', type: '字符串', role: '维度', disabled: true, indicators: [], indicatorCode: 'CSG-MK-2024-CCC15', indicatorName: '停电用户数' },
+    { id: 6, label: 'md5_hash', name: 'md5', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 7, label: 'is_del_flag', name: 'is_del', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 8, label: 'create_time', name: 'create_time', type: '时间戳', role: '维度', disabled: false, indicators: [], indicatorCode: 'CSG-SP-2024-FFF33', indicatorName: '供电可靠率' },
+    { id: 9, label: 'creator_name', name: 'creator_name', type: '字符串', role: '维度', disabled: false, indicators: [] }
+];
+
+// 指标明细数据字段（与指标统计数据区分）
+const FIELDS_DETAIL = [
+    { id: 1, label: 'cons_no', name: 'cons_no', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 2, label: 'mp_no', name: 'mp_no', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 3, label: 'elec_type', name: 'elec_type', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 4, label: 'pq', name: 'pq', type: '数值', role: '度量', disabled: false, indicators: [] },
+    { id: 5, label: 'read_date', name: 'read_date', type: '日期', role: '维度', disabled: false, indicators: [], indicatorCode: 'CSG-MK-2024-CCC15', indicatorName: '停电用户数' },
+    { id: 6, label: 'indicator_value', name: 'indicator_value', type: '数值', role: '度量', disabled: false, indicators: [] },
+    { id: 7, label: 'stat_date', name: 'stat_date', type: '日期', role: '维度', disabled: false, indicators: [] },
+    { id: 8, label: 'update_time', name: 'update_time', type: '时间戳', role: '维度', disabled: false, indicators: [], indicatorCode: 'CSG-SP-2024-FFF33', indicatorName: '供电可靠率' },
+    { id: 9, label: 'update_by', name: 'update_by', type: '字符串', role: '维度', disabled: false, indicators: [] },
+    { id: 10, label: 'source_sys', name: 'source_sys', type: '字符串', role: '维度', disabled: false, indicators: [] }
+];
+
+
+
+// 指标库
+const INDICATORS = [
+    { id: 'i1', name: '故障停电次数', englishName: 'FAIL_OUTAGE_CNT', role: '度量', unit: '次', fieldRefCount: 3, definition: '统计周期内发生故障停电的工单条数，按故障发生时间去重计数。' },
+    { id: 'i2', name: '线路线损率', englishName: 'LINE_LOSS_RATE', role: '度量', unit: '%', fieldRefCount: 2, definition: '(供电量-售电量)/供电量 × 100%，按月统计，按线路维度汇总。' },
+    { id: 'i3', name: '配变负载率', englishName: 'TRANS_LOAD_RATE', role: '度量', unit: '%', fieldRefCount: 1, definition: '配变平均电流 / 额定电流 × 100%，取日最大负载率。' },
+    { id: 'i4', name: '停电用户数', englishName: 'OUTAGE_CUST_CNT', role: '度量', unit: '户', fieldRefCount: 1, definition: '单次故障停电影响的在册用户户数，按户号去重。' },
+    { id: 'i5', name: '供电可靠率', englishName: 'SUPPLY_RELIABILITY', role: '度量', unit: '%', fieldRefCount: 0, definition: '(统计周期时长 - 用户停电时长)/统计周期时长 × 100%。' },
+    { id: 'i6', name: '线路名称', englishName: 'LINE_NAME', role: '维度', unit: '-', fieldRefCount: 1, definition: '10kV 配电线路标准名称，关联线路台账主数据。' }
+];
+
+// 场景元素台账（关联指标弹窗内只读查询用）
+const CURRENT_SCENE = '问题处理复现';
+const LEDGER_ROWS = [
+    { id: 'l1', code: 'CSG-SP-2024-AAA31', name: 'XXXX设备隐患处理完成率', sceneName: '问题处理复现', currentValue: '98.62%', cumulativeValue: '96.85%', yoy: '+1.24%', mom: '+0.36%', status: 'review' },
+    { id: 'l2', code: 'CSG-SC-2024-BBB22', name: '配变平均负载率', sceneName: '配变运行监控', currentValue: '87.35%', cumulativeValue: '85.92%', yoy: '+2.10%', mom: '-0.48%', status: 'review' },
+    { id: 'l3', code: 'CSG-MK-2024-CCC15', name: '停电用户数', sceneName: '问题处理复现', currentValue: '1,286 户', cumulativeValue: '15,432 户', yoy: '-3.65%', mom: '+1.92%', status: 'draft' },
+    { id: 'l4', code: 'CSG-SP-2024-DDD08', name: '线路线损率', sceneName: '线路经济运行', currentValue: '4.82%', cumulativeValue: '4.65%', yoy: '-0.73%', mom: '+0.15%', status: 'review' },
+    { id: 'l5', code: 'CSG-PR-2024-EEE21', name: '营销电费回收率', sceneName: '营销经营分析', currentValue: '99.12%', cumulativeValue: '98.76%', yoy: '+0.58%', mom: '-0.12%', status: 'review' },
+    { id: 'l6', code: 'CSG-SP-2024-FFF33', name: '供电可靠率', sceneName: '问题处理复现', currentValue: '99.985%', cumulativeValue: '99.972%', yoy: '+0.015%', mom: '+0.004%', status: 'draft' }
+];
+
+createApp({
+    setup() {
+        const activeNav = ref('data');
+        const activeTab = ref('字段信息');
+        const activeDatasetId = ref('d1');
+        const handleNavClick = (nav) => {
+            if (nav.id === 'template') window.location.href = 'template-manager.html';
+            else if (nav.id === 'component') window.location.href = 'component-share.html';
+            else if (nav.id === 'unit') window.location.href = 'unit-share.html';
+            activeNav.value = nav.id;
+        };
+        const typeClass = (t) => ({ '时间戳': 'bg-purple-100 text-purple-600', '字符串': 'bg-gray-100 text-gray-600', '数值': 'bg-green-100 text-green-600', '整数': 'bg-blue-100 text-blue-600' }[t] || 'bg-gray-100 text-gray-600');
+
+        const statFields = reactive(JSON.parse(JSON.stringify(FIELDS)));
+        const detailFields = reactive(JSON.parse(JSON.stringify(FIELDS_DETAIL)));
+        const fields = computed(() => activeDatasetId.value === 'd2' ? detailFields : statFields);
+        const refreshing = ref(false);
+        const refreshFields = () => {
+            refreshing.value = true;
+            flashToast('正在从数据源拉取最新字段…');
+            setTimeout(() => {
+                refreshing.value = false;
+                flashToast('字段列表已更新，共 ' + fields.value.length + ' 项');
+            }, 900);
+        };
+        // 数据表中可用的物理字段（模拟 SQL 查询结果列）
+        const STAT_PHYSICAL = ['update_time', 'updator_name', 'updator_', 'tenant_id', 'is_fail_', 'md5', 'is_del', 'create_time', 'creator_name', 'current_value', 'cumulative_value'];
+        const DETAIL_PHYSICAL = ['cons_no', 'mp_no', 'elec_type', 'pq', 'read_date', 'indicator_value', 'stat_date', 'update_time', 'update_by', 'source_sys', 'fault_code', 'fault_type', 'fault_status'];
+        // 指标数据项 -> 物理字段名
+        const METRIC_PHYSICAL = { currentValue: 'current_value', cumulativeValue: 'cumulative_value', yoy: 'yoy_rate', mom: 'mom_rate' };
+        const FAULT_PHYSICAL = {
+            code: 'fault_code', type: 'fault_type', time: 'fault_occur_time', status: 'fault_status',
+            owner: 'repair_owner', phone: 'repair_phone', path: 'device_path', addr: 'fault_addr'
+        };
+        const saveFields = () => {
+            const isDetail = activeDatasetId.value === 'd2';
+            const missing = fields.value.filter(f => isDetail
+                ? !(f.faultColumns && f.faultColumns.length > 0)
+                : !(f.metrics && f.metrics.length > 0));
+            unassociatedFields.value = missing.map(f => f.label);
+            // 校验指标数据能否匹配到数据表的物理字段
+            const available = isDetail ? DETAIL_PHYSICAL : STAT_PHYSICAL;
+            const issues = [];
+            fields.value.forEach(f => {
+                if (isDetail) {
+                    (f.faultColumns || []).forEach(k => {
+                        const physical = FAULT_PHYSICAL[k];
+                        if (!available.includes(physical)) issues.push(f.label + '：' + faultColLabel(k));
+                    });
+                } else {
+                    (f.metrics || []).forEach(k => {
+                        const physical = METRIC_PHYSICAL[k];
+                        if (!available.includes(physical)) issues.push(f.label + '：' + metricLabel(k));
+                    });
+                }
+            });
+            physicalIssues.value = issues;
+            if (missing.length > 0 || issues.length > 0) {
+                showValidateDialog.value = true;
+                return;
+            }
+            flashToast('字段信息与指标数据已保存');
+        };
+        const closeValidateDialog = () => {
+            showValidateDialog.value = false;
+        };
+        const cancelEdit = () => {
+            flashToast('已取消修改');
+        };
+
+        // 关联指标弹窗
+        const showIndicatorDialog = ref(false);
+        const currentField = ref(null);
+        const showValidateDialog = ref(false);
+        const unassociatedFields = ref([]);
+        const physicalIssues = ref([]);
+        const allIndicators = INDICATORS;
+
+        // 指标数据项（当期值 / 累计值 / 同比 / 环比），支持多选
+        const METRIC_COLS = [
+            { key: 'currentValue', label: '当期值' },
+            { key: 'cumulativeValue', label: '累计值' },
+            { key: 'yoy', label: '同比' },
+            { key: 'mom', label: '环比' }
+        ];
+        const selectedMetricKeys = ref([]);
+        const toggleMetricKey = (key) => {
+            const i = selectedMetricKeys.value.indexOf(key);
+            if (i >= 0) selectedMetricKeys.value.splice(i, 1);
+            else selectedMetricKeys.value.push(key);
+        };
+        // 指标明细字段（按列多选）
+        const FAULT_COLS = [
+            { key: 'code', label: '故障工单编号' },
+            { key: 'type', label: '故障类型' },
+            { key: 'time', label: '故障发生时间' },
+            { key: 'status', label: '故障状态' },
+            { key: 'owner', label: '抢修负责人' },
+            { key: 'phone', label: '抢修负责人电话' },
+            { key: 'path', label: '故障设备全路径' },
+            { key: 'addr', label: '故障地点' }
+        ];
+        const selectedFaultCols = ref([]);
+        const toggleFaultCol = (key) => {
+            const i = selectedFaultCols.value.indexOf(key);
+            if (i >= 0) selectedFaultCols.value.splice(i, 1);
+            else selectedFaultCols.value.push(key);
+        };
+        const openIndicatorDialog = (f) => {
+            currentField.value = f;
+            selectedMetricKeys.value = (f.metrics || []).slice();
+            selectedFaultCols.value = (f.faultColumns || []).slice();
+            showIndicatorDialog.value = true;
+        };
+        const closeIndicatorDialog = () => {
+            showIndicatorDialog.value = false;
+            currentField.value = null;
+            selectedMetricKeys.value = [];
+            selectedFaultCols.value = [];
+        };
+        const confirmLedgerSelection = () => {
+            if (!currentField.value) return;
+            if (activeDatasetId.value === 'd2') {
+                if (selectedFaultCols.value.length === 0) return;
+                currentField.value.faultColumns = selectedFaultCols.value.slice();
+                flashToast('已关联 ' + selectedFaultCols.value.length + ' 个指标明细字段');
+                closeIndicatorDialog();
+                return;
+            }
+            currentField.value.metrics = selectedMetricKeys.value.slice();
+            flashToast('已关联 ' + currentField.value.metrics.length + ' 个指标数据项');
+            closeIndicatorDialog();
+        };
+        const metricLabel = (key) => {
+            const col = METRIC_COLS.find(m => m.key === key);
+            return col ? col.label : key;
+        };
+        const removeFieldMetric = (f, key) => {
+            f.metrics = (f.metrics || []).filter(k => k !== key);
+            flashToast('已移除指标数据「' + metricLabel(key) + '」');
+        };
+        const faultColLabel = (key) => {
+            const col = FAULT_COLS.find(c => c.key === key);
+            return col ? col.label : key;
+        };
+        const removeFieldFaultCol = (f, key) => {
+            f.faultColumns = (f.faultColumns || []).filter(k => k !== key);
+            flashToast('已移除指标明细字段「' + faultColLabel(key) + '」');
+        };
+
+        // Toast
+        const showToast = ref(false);
+        const toastMessage = ref('');
+        const flashToast = (msg) => {
+            toastMessage.value = msg; showToast.value = true;
+            setTimeout(() => showToast.value = false, 2500);
+        };
+
+        return {
+            topMenu: TOP_MENU, iconNav: ICON_NAV, datasetGroups: DATASET_GROUPS, FUNCTION_GROUPS,
+            activeNav, activeTab, activeDatasetId, handleNavClick, typeClass,
+            fields, allIndicators, refreshing, refreshFields, saveFields, cancelEdit,
+            showIndicatorDialog, currentField,
+            METRIC_COLS, selectedMetricKeys, toggleMetricKey, FAULT_COLS, selectedFaultCols, toggleFaultCol,
+            openIndicatorDialog, closeIndicatorDialog, metricLabel, removeFieldMetric, faultColLabel, removeFieldFaultCol,
+            confirmLedgerSelection,
+            showValidateDialog, unassociatedFields, closeValidateDialog, physicalIssues,
+            showToast, toastMessage
+        };
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
